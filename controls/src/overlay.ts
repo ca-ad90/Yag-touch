@@ -2,9 +2,10 @@ import { Gestures } from "./gestures";
 import { directions, type Dir } from "./joystick";
 import { EXTRA_ROWS, KEY_ROWS, MODIFIERS, nameFor } from "./keys";
 import {
-  JOYSTICK_PRESETS, defaultLayout, labelFor, loadLayout, loadSettings, makeButton, makeJoystick,
-  parseLayout, saveLayout, saveSettings, serialize, type ButtonItem, type Item, type JoystickItem,
+  JOYSTICK_PRESETS, defaultLayout, labelFor, loadLayout, loadSettings, makeButton, makeJoystick, makeMacro,
+  parseLayout, saveLayout, saveSettings, serialize, type ButtonItem, type Item, type JoystickItem, type Kind, type Layout, type MacroItem,
 } from "./layout";
+import { MAX_STEPS, MacroPlayer, stepsLabel } from "./macro";
 import { isLocked } from "./pointer-lock";
 import { readLatency } from "./rtc";
 import { Sink } from "./sink";
@@ -45,7 +46,8 @@ export class Overlay {
   private panel = el("div", "panel");
   private sheet = el("div", "sheet");
   private settings = loadSettings();
-  private items: Item[];
+  private layout: Layout;
+  private player: MacroPlayer;
   private sink: Sink;
   private gestures: Gestures;
   private editing = false;
@@ -55,9 +57,10 @@ export class Overlay {
   private abort = new AbortController();
 
   constructor(root: Element, video: HTMLVideoElement, private game: string) {
-    this.items = loadLayout(game);
+    this.layout = loadLayout(game);
     this.sink = new Sink(video, isLocked, () => this.settings.offset, (x, y) => this.showMarker(x, y));
     const s = this.sink;
+    this.player = new MacroPlayer(s);
     this.gestures = new Gestures({
       moveTo: (x, y) => s.moveTo(x, y),
       moveBy: (x, y) => s.moveBy(x, y),
@@ -108,6 +111,7 @@ export class Overlay {
   /** Släpper allt som hålls nere. */
   private reset(): void {
     this.gestures.cancel();
+    this.player.stop();
     this.latched.clear();
     this.sink.releaseAll();
     this.controls.querySelectorAll(".on").forEach((e) => e.classList.remove("on"));
@@ -138,12 +142,13 @@ export class Overlay {
 
   private render(): void {
     this.host.style.setProperty("--opacity", String(this.editing ? 0.9 : this.settings.opacity));
-    this.controls.replaceChildren(...(this.hidden && !this.editing ? [] : this.items.map((i) => this.renderItem(i))));
+    this.controls.replaceChildren(...this.visibleItems().map((i) => this.renderItem(i)));
     this.surface.classList.toggle("editing", this.editing);
     this.bar.replaceChildren(...(this.editing
       ? [
-          action("Lägg till knapp", () => this.add(makeButton(["Enter"], 50, 45))),
-          action("Lägg till joystick", () => this.add(makeJoystick(50, 45))),
+          action("+ Knapp", () => this.add(makeButton(["Enter"], 50, 45))),
+          action("+ Joystick", () => this.add(makeJoystick(50, 45))),
+          action("+ Makro", () => this.add(makeMacro([], 50, 45))),
           action("Kopiera layout", () => this.openTransfer()),
           action("Spara", () => this.stopEditing(), "primary"),
         ]
@@ -154,16 +159,23 @@ export class Overlay {
     this.renderPanel();
   }
 
+  private visibleItems(): Item[] {
+    if (this.editing) return this.layout.items;
+    return this.hidden ? [] : this.layout.items.filter((i) => !this.layout.hidden.includes(i.type));
+  }
+
   private renderItem(item: Item): HTMLElement {
     const node = el("div", `item ${item.type}`);
     node.dataset.id = item.id;
     this.place(node, item);
-    if (item.type === "button") this.setLabel(node, item);
+    if (item.type !== "joystick") this.setLabel(node, item);
     else node.append(el("div", "knob"));
     if (this.editing) {
+      node.classList.toggle("off", this.layout.hidden.includes(item.type));
       node.classList.toggle("selected", item.id === this.selected);
       this.bindDrag(node, item);
     } else if (item.type === "button") this.bindButton(node, item);
+    else if (item.type === "macro") this.bindMacro(node, item);
     else this.bindJoystick(node, item);
     return node;
   }
@@ -174,7 +186,7 @@ export class Overlay {
     node.style.setProperty("--size", `${item.size}px`);
   }
 
-  private setLabel(node: HTMLElement, item: ButtonItem): void {
+  private setLabel(node: HTMLElement, item: ButtonItem | MacroItem): void {
     const text = labelFor(item);
     node.textContent = text;
     const longest = Math.max(...text.split(/\s+/).map((w) => w.length), 1);
@@ -203,6 +215,16 @@ export class Overlay {
     };
     node.addEventListener("pointerup", end);
     node.addEventListener("pointercancel", end);
+  }
+
+  private bindMacro(node: HTMLElement, item: MacroItem): void {
+    // click används inte, eftersom pekningar utanför menyerna är avstängda i webbläsaren.
+    node.addEventListener("pointerup", () => {
+      if (!item.steps.length) { this.openRecorder(item); return; }
+      this.vibrate(10);
+      node.classList.add("on");
+      void this.player.play(item.steps).then(() => node.classList.remove("on"));
+    });
   }
 
   private bindJoystick(node: HTMLElement, item: JoystickItem): void {
@@ -254,12 +276,12 @@ export class Overlay {
     this.editing = false;
     this.hidden = false;
     this.selected = null;
-    saveLayout(this.game, this.items);
+    saveLayout(this.game, this.layout);
     this.render();
   }
 
   private add(item: Item): void {
-    this.items.push(item);
+    this.layout.items.push(item);
     this.select(item.id);
   }
 
@@ -294,32 +316,33 @@ export class Overlay {
   }
 
   private renderPanel(): void {
-    const item = this.editing ? this.items.find((i) => i.id === this.selected) : undefined;
+    const item = this.editing ? this.layout.items.find((i) => i.id === this.selected) : undefined;
     if (!item) { this.panel.replaceChildren(); return; }
     const node = () => this.controls.querySelector<HTMLElement>(`[data-id="${item.id}"]`);
     // Panelen hamnar på motsatt sida av det som redigeras.
     this.panel.classList.toggle("left", item.x > 50);
-    const size = slider("Storlek", 36, item.type === "button" ? 140 : 260, item.size, (v) => {
+    const size = slider("Storlek", 36, item.type === "joystick" ? 260 : 140, item.size, (v) => {
       item.size = v;
       const n = node();
       if (n) this.place(n, item);
     });
     const remove = action("Ta bort", () => {
-      this.items = this.items.filter((i) => i !== item);
+      this.layout.items = this.layout.items.filter((i) => i !== item);
       this.select(null);
     }, "danger");
 
-    if (item.type === "button") {
+    if (item.type !== "joystick") {
       const name = document.createElement("input");
       name.type = "text"; name.maxLength = 16; name.value = item.label;
-      name.placeholder = item.keys.map(nameFor).join("+");
+      name.placeholder = labelFor({ ...item, label: "" });
       name.addEventListener("input", () => { item.label = name.value; const n = node(); if (n) this.setLabel(n, item); });
       this.panel.replaceChildren(
-        action(`Byt tangent: ${item.keys.map(nameFor).join("+") || "ingen"}`, () =>
+        item.type === "macro" ? action(`Spela in: ${stepsLabel(item.steps) || "tomt"}`, () => this.openRecorder(item))
+        : action(`Byt tangent: ${item.keys.map(nameFor).join("+") || "ingen"}`, () =>
           this.openPicker("Välj en eller flera tangenter", item.keys, true, (keys) => { item.keys = keys; this.render(); })),
         el("label", "field", "Namn", name),
         size,
-        check("Håll nere tills nästa tryck", item.latch, (v) => { item.latch = v; }),
+        ...(item.type === "button" ? [check("Håll nere tills nästa tryck", item.latch, (v) => { item.latch = v; })] : []),
         remove,
       );
       return;
@@ -362,9 +385,17 @@ export class Overlay {
     this.latencyTimer = setInterval(update, 1000);
     this.openSheet("menu",
       el("div", "row",
-        action("Redigera layout", () => this.startEditing(), "primary"),
+        action("Anpassa knappar", () => this.startEditing(), "primary"),
         action("Avsluta helskärm", () => void document.exitFullscreen()),
         action("Stäng", () => this.closeSheet())),
+      el("div", "row", "Visa:", ...([["joystick", "Joystick"], ["button", "Knappar"], ["macro", "Makron"]] as [Kind, string][])
+        .map(([kind, text]) => check(text, !this.layout.hidden.includes(kind), (v) => {
+          this.layout.hidden = this.layout.hidden.filter((k) => k !== kind);
+          if (!v) this.layout.hidden.push(kind);
+          this.hidden = false;
+          saveLayout(this.game, this.layout);
+          this.render();
+        }))),
       check("Styrplatta: pekaren rör sig relativt fingret", s.trackpad, (v) => { s.trackpad = v; save(); }),
       check("Visa pekaren ovanför fingret", s.offset, (v) => { s.offset = v; save(); }),
       check("Vibrera vid tryck", s.haptic, (v) => { s.haptic = v; save(); }),
@@ -424,9 +455,47 @@ export class Overlay {
       }));
   }
 
+  /** Spelar in ett makro. Inget skickas till spelet under tiden. */
+  private openRecorder(item: MacroItem): void {
+    this.reset();
+    let steps = item.steps.map((s) => [...s]);
+    let mods: string[] = [];
+    const shown = el("div", "steps");
+    const modKeys: [string, HTMLElement][] = [];
+    const update = () => {
+      const pending = mods.length ? `${mods.map(nameFor).join("+")}+…` : "";
+      shown.textContent = [stepsLabel(steps), pending].filter(Boolean).join(" ") || "Tryck på tangenterna i ordning. För Ctrl+X: tryck Ctrl och sedan X.";
+      for (const [code, k] of modKeys) k.classList.toggle("primary", mods.includes(code));
+    };
+    const save = () => {
+      if (mods.length && steps.length < MAX_STEPS) steps.push(mods);
+      item.steps = steps;
+      this.closeSheet();
+      if (!this.editing) saveLayout(this.game, this.layout);
+      this.render();
+    };
+    this.openSheet("picker",
+      el("div", "row", el("strong", "", "Spela in makro"),
+        action("Spara makro", save, "primary"),
+        action("Ångra", () => { if (mods.length) mods = []; else steps.pop(); update(); }),
+        action("Rensa", () => { steps = []; mods = []; update(); }),
+        action("Avbryt", () => this.closeSheet())),
+      shown,
+      this.keyGrid([...KEY_ROWS, ...EXTRA_ROWS], (code) => {
+        const k = action(nameFor(code), () => {
+          if (MODIFIERS.has(code)) mods = mods.includes(code) ? mods.filter((m) => m !== code) : [...mods, code];
+          else if (steps.length < MAX_STEPS) { steps.push([...mods, code]); mods = []; }
+          update();
+        });
+        if (MODIFIERS.has(code)) modKeys.push([code, k]);
+        return k;
+      }));
+    update();
+  }
+
   private openTransfer(): void {
     const area = document.createElement("textarea");
-    area.value = serialize(this.items);
+    area.value = serialize(this.layout);
     const status = el("p", "", "Kopiera texten för att spara eller dela layouten, eller klistra in en annan.");
     this.openSheet("transfer", status, area, el("div", "row",
       action("Kopiera", () => {
@@ -438,9 +507,9 @@ export class Overlay {
       action("Använd texten", () => {
         const parsed = parseLayout(area.value);
         if (!parsed) { status.textContent = "Texten är inte en giltig layout. Klistra in hela texten och försök igen."; return; }
-        this.items = parsed; this.selected = null; this.closeSheet(); this.render();
+        this.layout = parsed; this.selected = null; this.closeSheet(); this.render();
       }, "primary"),
-      action("Återställ standard", () => { this.items = defaultLayout(); this.selected = null; this.closeSheet(); this.render(); }),
+      action("Återställ standard", () => { this.layout = defaultLayout(); this.selected = null; this.closeSheet(); this.render(); }),
       action("Stäng", () => this.closeSheet())));
   }
 }

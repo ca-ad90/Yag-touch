@@ -1,9 +1,13 @@
 import { ALL_CODES, nameFor } from "./keys";
 import type { Dir } from "./joystick";
+import { MAX_STEPS, stepsLabel } from "./macro";
 
 export interface ButtonItem { id: string; type: "button"; x: number; y: number; size: number; label: string; keys: string[]; latch: boolean }
 export interface JoystickItem { id: string; type: "joystick"; x: number; y: number; size: number; keys: Record<Dir, string>; fourWay: boolean }
-export type Item = ButtonItem | JoystickItem;
+export interface MacroItem { id: string; type: "macro"; x: number; y: number; size: number; label: string; steps: string[][] }
+export type Item = ButtonItem | JoystickItem | MacroItem;
+export type Kind = Item["type"];
+export interface Layout { items: Item[]; hidden: Kind[] }
 
 export interface Settings { trackpad: boolean; offset: boolean; haptic: boolean; opacity: number }
 
@@ -22,25 +26,36 @@ export function makeButton(keys: string[], x: number, y: number, size = 58): But
 export function makeJoystick(x: number, y: number, size = 140): JoystickItem {
   return { id: newId(), type: "joystick", x, y, size, keys: { ...JOYSTICK_PRESETS.Pilar }, fourWay: false };
 }
-export const labelFor = (b: ButtonItem) => b.label || b.keys.map(nameFor).join("+") || "–";
+export function makeMacro(steps: string[][], x: number, y: number, size = 58): MacroItem {
+  return { id: newId(), type: "macro", x, y, size, label: "", steps };
+}
+export const labelFor = (b: ButtonItem | MacroItem) =>
+  b.label || (b.type === "macro" ? stepsLabel(b.steps) || "Makro" : b.keys.map(nameFor).join("+") || "–");
 
-export const defaultLayout = (): Item[] => [
+// Ctrl+P öppnar menyn i ScummVM-spel på yag.im. Den andra är tom tills användaren spelar in något.
+const defaultMacros = (): Item[] => [makeMacro([["ControlLeft", "KeyP"]], 5, 14), makeMacro([], 14, 14)];
+
+export const defaultLayout = (): Layout => ({ hidden: [], items: [
   makeJoystick(13, 73),
   makeButton(["Enter"], 93, 80, 64),
   makeButton(["Space"], 83, 86, 64),
   makeButton(["ControlLeft"], 93, 58),
   makeButton(["AltLeft"], 84, 63),
   makeButton(["Escape"], 95, 14, 48),
-];
+  ...defaultMacros(),
+] });
 
 const num = (v: unknown, lo: number, hi: number): number | null =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null;
 
 /** Kontrollerar sparad eller inklistrad JSON. Ger null om den inte är en giltig layout. */
-export function parseLayout(json: string | null): Item[] | null {
+export function parseLayout(json: string | null): Layout | null {
   if (!json) return null;
-  let raw: unknown;
-  try { raw = JSON.parse(json); } catch { return null; }
+  let data: any;
+  try { data = JSON.parse(json); } catch { return null; }
+  // Första versionen sparade bara en lista. De layouterna får de två makroknapparna.
+  const old = Array.isArray(data);
+  const raw: unknown = old ? data : data?.items;
   if (!Array.isArray(raw)) return null;
   const items: Item[] = [];
   for (const r of raw.slice(0, 60)) {
@@ -52,18 +67,23 @@ export function parseLayout(json: string | null): Item[] | null {
     } else if (r.type === "joystick" && r.keys && ["up", "down", "left", "right"].every((d) => ALL_CODES.has(r.keys[d]))) {
       const { up, down, left, right } = r.keys;
       items.push({ id: newId(), type: "joystick", x, y, size, keys: { up, down, left, right }, fourWay: !!r.fourWay });
+    } else if (r.type === "macro" && Array.isArray(r.steps) && r.steps.length <= MAX_STEPS && r.steps.every(
+      (s: unknown) => Array.isArray(s) && s.length > 0 && s.length <= 5 && s.every((k) => ALL_CODES.has(k)))) {
+      items.push({ id: newId(), type: "macro", x, y, size, label: String(r.label ?? "").slice(0, 16), steps: r.steps });
     } else return null;
   }
-  return items;
+  if (old) items.push(...defaultMacros());
+  const hidden = (["joystick", "button", "macro"] as Kind[]).filter((k) => !old && Array.isArray(data.hidden) && data.hidden.includes(k));
+  return { items, hidden };
 }
 
 const PREFIX = "yag-touch:";
 const read = (k: string) => { try { return localStorage.getItem(PREFIX + k); } catch { return null; } };
 const write = (k: string, v: string) => { try { localStorage.setItem(PREFIX + k, v); } catch { /* lagring otillgänglig */ } };
 
-export const serialize = (items: Item[]) => JSON.stringify(items.map(({ id: _id, ...rest }) => rest));
+export const serialize = (l: Layout) => JSON.stringify({ hidden: l.hidden, items: l.items.map(({ id: _id, ...rest }) => rest) });
 export const loadLayout = (game: string) => parseLayout(read(`layout:${game}`)) ?? parseLayout(read("layout:default")) ?? defaultLayout();
-export const saveLayout = (game: string, items: Item[]) => write(`layout:${game}`, serialize(items));
+export const saveLayout = (game: string, layout: Layout) => write(`layout:${game}`, serialize(layout));
 
 export function loadSettings(): Settings {
   const base: Settings = { trackpad: false, offset: false, haptic: true, opacity: 0.55 };

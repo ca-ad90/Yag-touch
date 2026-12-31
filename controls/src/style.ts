@@ -11,6 +11,9 @@ export const CSS = `
   opacity: var(--opacity); display: grid; place-items: center; text-align: center; overflow: hidden;
   background: rgba(24,26,28,.75); border: 1.5px solid rgba(242,242,238,.6); }
 .button { border-radius: 14px; font-size: clamp(9px, calc(var(--size) * var(--fit)), 26px); padding: 2px; overflow-wrap: anywhere; }
+.macro { border-radius: 50%; border-style: dashed; padding: 2px; font-size: clamp(9px, calc(var(--size) * var(--fit) * .9), 24px); overflow-wrap: anywhere; }
+.item.off { opacity: .35; }
+.steps { min-height: 34px; max-height: 60px; overflow-y: auto; flex: none; padding: 6px 10px; background: #0f1011; border-radius: 6px; }
 .joystick { border-radius: 50%; }
 .knob { width: 42%; height: 42%; border-radius: 50%; background: rgba(242,242,238,.7); pointer-events: none; }
 .item.on { background: rgba(196,120,30,.9); border-color: #ffd9a0; }

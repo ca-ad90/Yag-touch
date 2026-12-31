@@ -3,7 +3,7 @@ import { defineConfig } from "vite";
 const header = `// ==UserScript==
 // @name         yag.im pekkontroller
 // @namespace    yag-touch
-// @version      0.2.0
+// @version      0.3.0
 // @description  Pekgester, egna knappar och joystick for yag.im
 // @match        https://yag.im/*
 // @match        https://*.yag.im/*

@@ -19,6 +19,8 @@ Pekgester, egna knappar och virtuell joystick för yag.im. Inofficiellt projekt.
 | Dra med två fingrar | Scrolla |
 | Tryck med tre fingrar | Visa eller dölj knappar och joystick |
 
+Meny > Anpassa knappar: flytta, ändra storlek och bind om. Makroknappar spelar in tangenter i ordning, även kombinationer som Ctrl+X.
+
 Tiderna finns i `TIMING` i `controls/src/gestures.ts`.
 
 ## Test

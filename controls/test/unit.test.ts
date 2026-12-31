@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { Gestures } from "../src/gestures";
 import { directions } from "../src/joystick";
 import { ALL_CODES, keyFor } from "../src/keys";
+import { MacroPlayer } from "../src/macro";
 import { defaultLayout, parseLayout, serialize } from "../src/layout";
 
 let log: string[]; let trackpad: boolean; let g: Gestures;
@@ -62,9 +63,23 @@ it("joystickens riktningar", () => {
   expect(directions(0.7, 0.6, true)).toEqual(["right"]);
 });
 it("layout överlever export och import, skräp avvisas", () => {
-  const strip = (l: any[]) => l.map(({ id, ...r }) => r);
+  const strip = (l: any) => ({ ...l, items: l.items.map(({ id, ...r }: any) => r) });
   expect(strip(parseLayout(serialize(defaultLayout()))!)).toEqual(strip(defaultLayout()));
   for (const bad of ["", "{", "{}", '[{"type":"button"}]', '[{"type":"button","x":1,"y":1,"size":50,"keys":["Hack"]}]']) expect(parseLayout(bad)).toBeNull();
+});
+it("äldre layouter behålls och får två makroknappar", () => {
+  const l = parseLayout('[{"type":"button","x":1,"y":1,"size":50,"keys":["KeyA"]}]')!;
+  expect(l.items.map((i) => i.type)).toEqual(["button", "macro", "macro"]);
+  expect(l.hidden).toEqual([]);
+});
+it("makro spelar steg i ordning och släpper allt vid avbrott", async () => {
+  const out: string[] = [];
+  const p = new MacroPlayer({ press: (c) => out.push("+" + c), release: (c) => out.push("-" + c) });
+  const done = p.play([["ControlLeft", "KeyX"], ["Enter"]]);
+  await vi.advanceTimersByTimeAsync(1000); await done;
+  expect(out).toEqual(["+ControlLeft", "+KeyX", "-KeyX", "-ControlLeft", "+Enter", "-Enter"]);
+  out.length = 0; void p.play([["ControlLeft", "KeyX"]]); p.stop(); await vi.advanceTimersByTimeAsync(1000);
+  expect(out).toEqual(["+ControlLeft", "-ControlLeft"]);
 });
 it("alla tangenter finns i yag.im:s tangenttabell", async () => {
   // @ts-ignore
