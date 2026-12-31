@@ -1,0 +1,29 @@
+name: Bygg APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm test && npm run build
+        working-directory: controls
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "9.1.0" }
+      - run: gradle --no-daemon assembleDebug
+        working-directory: android
+      - name: Publicera som release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk yag-touch.apk
+          gh release delete senaste --cleanup-tag -y || true
+          gh release create senaste yag-touch.apk controls/dist/yag-touch.user.js \
+            --target "$GITHUB_SHA" --title "Senaste bygget" --notes "Bygge ${{ github.run_number }}"

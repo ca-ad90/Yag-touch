@@ -1,0 +1,38 @@
+const { chromium } = require("playwright");
+const http=require("http"),fs=require("fs"),path=require("path"),assert=require("assert");
+const root=path.join(__dirname,"..");
+const srv=http.createServer((q,r)=>{let u=q.url.split("?")[0];const f=u.startsWith("/games")?"test/harness.html":u.slice(1);
+ try{const b=fs.readFileSync(path.join(root,f));r.setHeader("content-type",f.endsWith("html")?"text/html":"text/javascript");r.end(b)}catch{r.statusCode=404;r.end()}}).listen(8123);
+(async()=>{
+ const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:844,height:390},hasTouch:true,isMobile:true,deviceScaleFactor:2});
+ const page=await ctx.newPage();page.on("pageerror",e=>{console.log("PAGEERROR",e.message);process.exitCode=1});
+ const cdp=await ctx.newCDPSession(page);
+ const T=(type,...pts)=>cdp.send("Input.dispatchTouchEvent",{type,touchPoints:pts.map(([x,y,id=0])=>({x,y,id}))});
+ const S=ms=>page.waitForTimeout(ms);const tap=async(x,y)=>{await T("touchStart",[x,y]);await S(30);await T("touchEnd")};
+ const take=async()=>{await S(120);return page.evaluate(()=>sent.splice(0))};
+ const short=l=>l.map(e=>e.event+(e.key?":"+e.key:e.button?":"+e.button:""));
+ const step=async(n,f)=>{try{await f();console.log("ok  ",n)}catch(e){console.log("FAIL",n,e.message);process.exitCode=1}};
+ const center=async s=>{const r=await page.locator(s).boundingBox();return[r.x+r.width/2,r.y+r.height/2]};
+ const open=async q=>{await page.goto("http://localhost:8123/games/abc/test"+q);await S(400);await page.locator("#play").tap();await page.locator(".controls .item").first().waitFor();await S(300);await take()};
+ await open("");
+ await step("enkeltryck: bara rörelse, rätt koordinat",async()=>{await tap(422,195);await S(500);const l=await take();assert.deepEqual(short(l),["MouseMove"]);assert(Math.abs(l[0].x-320)<2&&Math.abs(l[0].y-200)<2,JSON.stringify(l))});
+ await step("dubbeltryck: vänsterklick",async()=>{await tap(400,150);await S(80);await tap(402,152);assert.deepEqual(short(await take()),["MouseMove","MouseButtonPress:1","MouseButtonRelease:1"]);await S(400)});
+ await step("dubbeltryck+drag",async()=>{await tap(400,150);await S(80);await T("touchStart",[400,150]);await T("touchMove",[440,150]);await T("touchMove",[480,170]);await T("touchEnd");const l=short(await take());assert.equal(l[1],"MouseButtonPress:1");assert.equal(l.at(-1),"MouseButtonRelease:1");assert(l.length>=4)});
+ await step("långtryck: högerklick",async()=>{await T("touchStart",[400,150]);await S(600);await T("touchEnd");assert.deepEqual(short(await take()),["MouseMove","MouseButtonPress:3","MouseButtonRelease:3"])});
+ await step("två fingrar: högerklick",async()=>{await T("touchStart",[380,150,0]);await T("touchStart",[380,150,0],[450,150,1]);await T("touchEnd");assert.deepEqual(short(await take()),["MouseMove","MouseButtonPress:3","MouseButtonRelease:3"])});
+ await step("joystick diagonalt + knapp samtidigt",async()=>{const[jx,jy]=await center(".joystick"),[ex,ey]=await center('.button:has-text("Enter")');
+  await T("touchStart",[jx,jy,0]);await T("touchMove",[jx+45,jy-45,0]);await T("touchStart",[jx+45,jy-45,0],[ex,ey,1]);await S(50);await page.screenshot({path:"/tmp/play.png"});await T("touchEnd");
+  const l=short(await take());assert.deepEqual([...l].sort(),["KeyPress:Return","KeyPress:Right","KeyPress:Up","KeyRelease:Return","KeyRelease:Right","KeyRelease:Up"])});
+ await step("redigera: lägg till, bind Ctrl+F5, flytta, spara",async()=>{
+  await page.getByText("Meny",{exact:true}).tap();await S(150);await page.screenshot({path:"/tmp/menu.png"});await page.getByText("Redigera layout").tap();await page.getByText("Lägg till knapp").tap();
+  await page.getByText(/^Byt tangent/).tap();await page.locator(".picker").waitFor();await page.locator(".picker .key",{hasText:/^Enter$/}).tap();await page.locator(".picker .key",{hasText:/^Ctrl$/}).tap();await page.locator(".picker .key",{hasText:/^F5$/}).tap();await page.screenshot({path:"/tmp/picker.png"});
+  await page.getByText("Använd",{exact:true}).tap();const[x,y]=await center(".selected");await T("touchStart",[x,y]);await T("touchMove",[x+60,y+40]);await T("touchMove",[x+130,y+60]);await T("touchEnd");await S(100);await page.screenshot({path:"/tmp/edit.png"});
+  await page.getByText("Spara",{exact:true}).tap();await take();
+  const[bx,by]=await center('.button:has-text("Ctrl+F5")');assert(Math.abs(bx-x-130)<3);await tap(bx,by);assert.deepEqual(short(await take()),["KeyPress:Control_L","KeyPress:F5","KeyRelease:F5","KeyRelease:Control_L"])});
+ await step("tangentbord skriver",async()=>{await page.getByText("Tangentbord",{exact:true}).tap();await S(100);await page.screenshot({path:"/tmp/typing.png"});const[x,y]=await center('.typing .key:text-is("G")');await tap(x,y);assert.deepEqual(short(await take()),["KeyPress:g","KeyRelease:g"]);await page.getByText("Dölj").tap()});
+ await step("trefingertryck döljer",async()=>{await T("touchStart",[380,150,0],[430,150,1],[480,150,2]);await T("touchEnd");await S(80);assert.equal(await page.locator(".controls .item").count(),0)});
+ await step("avslut städar, layout finns kvar efter omladdning",async()=>{await page.evaluate(()=>document.exitFullscreen());await S(200);assert.equal(await page.locator(".controls").count(),0);await open("");assert.equal(await page.locator('.button:has-text("Ctrl+F5")').count(),1)});
+ await open("?lock");
+ await step("muslåsning: relativ rörelse",async()=>{await T("touchStart",[400,150]);await T("touchMove",[420,150]);await T("touchMove",[450,160]);await T("touchEnd");const l=await take();assert(l.length&&l.every(e=>e.event==="MouseMove"&&e.modifier_state==="lock-mask"),JSON.stringify(l));assert.equal(l.reduce((s,e)=>s+e.x,0),50)});
+ await b.close();srv.close();
+})().catch(e=>{console.error(e);process.exit(1)});

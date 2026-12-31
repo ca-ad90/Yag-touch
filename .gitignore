@@ -1,0 +1,6 @@
+node_modules/
+controls/dist/
+android/app/src/main/assets/
+build/
+.gradle/
+local.properties

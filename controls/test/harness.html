@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testsida</title><script src="/dist/yag-touch.user.js"></script>
+<style>body{margin:0;font:16px system-ui}.game_player_container{position:relative;height:60vh;background:#000}#play{position:absolute;inset:0;margin:auto;width:140px;height:50px}</style>
+<div class="game_player_container"><button id="play">Starta test</button><video autoplay muted playsinline style="width:100%;height:100%;z-index:-10"></video></div>
+<pre id="log"></pre>
+<script type="module">
+import RemoteController from "/vendor/remote-controller.js";
+const video=document.querySelector("video"),box=video.parentElement,play=document.querySelector("#play");
+const c=document.createElement("canvas");c.width=640;c.height=400;const x=c.getContext("2d");let p={x:320,y:200};window.sent=[];
+setInterval(()=>{x.fillStyle="#1d3a4a";x.fillRect(0,0,640,400);x.fillStyle="#fff";x.font="18px monospace";
+ sent.slice(-8).forEach((e,i)=>x.fillText(`${e.event} ${e.key??e.button??""}`,180,130+i*22));x.beginPath();x.moveTo(p.x,p.y);x.lineTo(p.x,p.y+22);x.lineTo(p.x+15,p.y+15);x.fill()},33);
+video.srcObject=c.captureStream(30);
+const ch=new EventTarget();ch.send=s=>{const e=JSON.parse(s);sent.push(e);if(e.event==="MouseMove"){if(e.modifier_state.includes("lock-mask")){p.x+=e.x;p.y+=e.y}else p={x:e.x,y:e.y}}};
+new RemoteController(ch,{sessionId:"test"}).attachVideoElement(video);
+play.onclick=()=>{play.hidden=true;if(location.search==="?lock")video.requestPointerLock({unadjustedMovement:true});box.requestFullscreen()};
+document.addEventListener("fullscreenchange",()=>{if(!document.fullscreenElement)play.hidden=false});
+</script>
