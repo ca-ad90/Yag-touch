@@ -6,6 +6,7 @@ import {
   parseLayout, saveLayout, saveSettings, serialize, type ButtonItem, type Item, type JoystickItem,
 } from "./layout";
 import { isLocked } from "./pointer-lock";
+import { readLatency } from "./rtc";
 import { Sink } from "./sink";
 import { CSS } from "./style";
 
@@ -37,6 +38,8 @@ function slider(text: string, min: number, max: number, value: number, set: (v: 
 export class Overlay {
   private host = document.createElement("div");
   private surface = el("div", "surface");
+  private marker = el("div", "marker");
+  private latencyTimer: ReturnType<typeof setInterval> | undefined;
   private controls = el("div", "controls");
   private bar = el("div", "bar");
   private panel = el("div", "panel");
@@ -53,7 +56,7 @@ export class Overlay {
 
   constructor(root: Element, video: HTMLVideoElement, private game: string) {
     this.items = loadLayout(game);
-    this.sink = new Sink(video, isLocked, () => this.settings.offset);
+    this.sink = new Sink(video, isLocked, () => this.settings.offset, (x, y) => this.showMarker(x, y));
     const s = this.sink;
     this.gestures = new Gestures({
       moveTo: (x, y) => s.moveTo(x, y),
@@ -69,7 +72,7 @@ export class Overlay {
     this.host.style.cssText = "position:fixed;inset:0;z-index:1200;touch-action:none;cursor:default";
     const style = document.createElement("style");
     style.textContent = CSS;
-    this.host.attachShadow({ mode: "open" }).append(style, this.surface, this.controls, this.bar, this.panel, this.sheet);
+    this.host.attachShadow({ mode: "open" }).append(style, this.surface, this.marker, this.controls, this.bar, this.panel, this.sheet);
     this.bindSurface();
     // Webbläsaren får inte göra egna klick av pekningar, men kontroller i menyerna ska fungera.
     this.host.addEventListener("touchstart", (e) => {
@@ -86,8 +89,16 @@ export class Overlay {
 
   destroy(): void {
     this.reset();
+    this.closeSheet();
     this.abort.abort();
     this.host.remove();
+  }
+
+  /** Visar direkt var pekaren hamnar, i de lägen där den inte är under fingret. */
+  private showMarker(x: number, y: number): void {
+    if (isLocked() || !(this.settings.trackpad || this.settings.offset)) return;
+    this.marker.style.transform = `translate(${x}px, ${y}px)`;
+    this.marker.classList.add("visible");
   }
 
   private vibrate(ms: number): void {
@@ -109,13 +120,18 @@ export class Overlay {
       s.setPointerCapture(e.pointerId);
       this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
     });
-    s.addEventListener("pointermove", (e) => {
+    const move = (event: Event) => {
+      const e = event as PointerEvent;
       const events = e.getCoalescedEvents?.() ?? [];
       const last = events[events.length - 1] ?? e;
       this.gestures.move(e.pointerId, last.clientX, last.clientY);
-    });
-    s.addEventListener("pointerup", (e) => this.gestures.up(e.pointerId, e.timeStamp));
-    s.addEventListener("pointercancel", () => this.gestures.cancel());
+    };
+    // pointerrawupdate kommer före nästa bildruta. Dubbletter sorteras bort i Gestures.
+    s.addEventListener("pointerrawupdate", move);
+    s.addEventListener("pointermove", move);
+    const hide = () => this.marker.classList.remove("visible");
+    s.addEventListener("pointerup", (e) => { this.gestures.up(e.pointerId, e.timeStamp); hide(); });
+    s.addEventListener("pointercancel", () => { this.gestures.cancel(); hide(); });
   }
 
   // ---------- Rendering ----------
@@ -330,6 +346,7 @@ export class Overlay {
   }
 
   private closeSheet(): void {
+    clearInterval(this.latencyTimer);
     this.sheet.className = "sheet";
     this.sheet.replaceChildren();
   }
@@ -338,6 +355,11 @@ export class Overlay {
     this.reset();
     const s = this.settings;
     const save = () => { saveSettings(s); this.host.style.setProperty("--opacity", String(s.opacity)); };
+    const latency = el("p", "", "Fördröjning: mäter…");
+    const update = () => void readLatency().then((t) => { latency.textContent = `Fördröjning: ${t ?? "ingen anslutning"}`; }, () => {});
+    clearInterval(this.latencyTimer);
+    update();
+    this.latencyTimer = setInterval(update, 1000);
     this.openSheet("menu",
       el("div", "row",
         action("Redigera layout", () => this.startEditing(), "primary"),
@@ -347,6 +369,7 @@ export class Overlay {
       check("Visa pekaren ovanför fingret", s.offset, (v) => { s.offset = v; save(); }),
       check("Vibrera vid tryck", s.haptic, (v) => { s.haptic = v; save(); }),
       slider("Synlighet", 15, 100, s.opacity * 100, (v) => { s.opacity = v / 100; save(); }),
+      latency,
     );
   }
 

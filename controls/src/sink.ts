@@ -10,7 +10,8 @@ export class Sink {
   private rest = { x: 0, y: 0 };
   private pendingClick: { button: number; timer: ReturnType<typeof setTimeout> } | null = null;
 
-  constructor(private video: HTMLVideoElement, private isLocked: () => boolean, private hasOffset: () => boolean) {
+  constructor(private video: HTMLVideoElement, private isLocked: () => boolean, private hasOffset: () => boolean,
+    private onMove: (x: number, y: number) => void = () => {}) {
     const r = video.getBoundingClientRect();
     this.pos = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   }
@@ -82,6 +83,7 @@ export class Sink {
     const w = scale ? vw * scale : r.width, h = scale ? vh * scale : r.height;
     const left = r.left + (r.width - w) / 2, top = r.top + (r.height - h) / 2;
     this.pos = { x: Math.min(left + w, Math.max(left, x)), y: Math.min(top + h, Math.max(top, y)) };
+    this.onMove(this.pos.x, this.pos.y);
   }
 
   private send(code: string, down: boolean): void {

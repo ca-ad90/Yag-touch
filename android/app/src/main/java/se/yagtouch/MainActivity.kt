@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.WindowManager
@@ -108,6 +109,14 @@ class MainActivity : ComponentActivity() {
         }
 
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(START_URL)
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // Leverera pekningar direkt i stället för att samla dem till nästa bildruta.
+        if (fullscreen != null && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            window.decorView.requestUnbufferedDispatch(event)
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     private fun enterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {

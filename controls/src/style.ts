@@ -3,6 +3,9 @@ export const CSS = `
 * { box-sizing: border-box; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .surface { position: absolute; inset: 0; }
 .surface.editing { background: rgba(0,0,0,.45); }
+.marker { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%; pointer-events: none;
+  border: 2px solid #ffb44d; box-shadow: 0 0 0 1px #000; opacity: 0; transition: opacity .25s .15s; will-change: transform; }
+.marker.visible { opacity: 1; transition: none; }
 .controls { position: absolute; inset: 0; pointer-events: none; }
 .item { position: absolute; width: var(--size); height: var(--size); transform: translate(-50%,-50%); pointer-events: auto;
   opacity: var(--opacity); display: grid; place-items: center; text-align: center; overflow: hidden;

@@ -13,7 +13,7 @@ const srv=http.createServer((q,r)=>{let u=q.url.split("?")[0];const f=u.startsWi
  const short=l=>l.map(e=>e.event+(e.key?":"+e.key:e.button?":"+e.button:""));
  const step=async(n,f)=>{try{await f();console.log("ok  ",n)}catch(e){console.log("FAIL",n,e.message);process.exitCode=1}};
  const center=async s=>{const r=await page.locator(s).boundingBox();return[r.x+r.width/2,r.y+r.height/2]};
- const open=async q=>{await page.goto("http://localhost:8123/games/abc/test"+q);await S(400);await page.locator("#play").tap();await page.locator(".controls .item").first().waitFor();await S(300);await take()};
+ const open=async q=>{await page.goto("http://localhost:8123/games/abc/test"+q);await page.waitForFunction(()=>document.querySelector("video").videoWidth>=640,null,{timeout:15000});await page.locator("#play").tap();await page.locator(".controls .item").first().waitFor();await S(300);await take()};
  await open("");
  await step("enkeltryck: bara rörelse, rätt koordinat",async()=>{await tap(422,195);await S(500);const l=await take();assert.deepEqual(short(l),["MouseMove"]);assert(Math.abs(l[0].x-320)<2&&Math.abs(l[0].y-200)<2,JSON.stringify(l))});
  await step("dubbeltryck: vänsterklick",async()=>{await tap(400,150);await S(80);await tap(402,152);assert.deepEqual(short(await take()),["MouseMove","MouseButtonPress:1","MouseButtonRelease:1"]);await S(400)});
@@ -32,6 +32,8 @@ const srv=http.createServer((q,r)=>{let u=q.url.split("?")[0];const f=u.startsWi
  await step("tangentbord skriver",async()=>{await page.getByText("Tangentbord",{exact:true}).tap();await S(100);await page.screenshot({path:"/tmp/typing.png"});const[x,y]=await center('.typing .key:text-is("G")');await tap(x,y);assert.deepEqual(short(await take()),["KeyPress:g","KeyRelease:g"]);await page.getByText("Dölj").tap()});
  await step("trefingertryck döljer",async()=>{await T("touchStart",[380,150,0],[430,150,1],[480,150,2]);await T("touchEnd");await S(80);assert.equal(await page.locator(".controls .item").count(),0)});
  await step("avslut städar, layout finns kvar efter omladdning",async()=>{await page.evaluate(()=>document.exitFullscreen());await S(200);assert.equal(await page.locator(".controls").count(),0);await open("");assert.equal(await page.locator('.button:has-text("Ctrl+F5")').count(),1)});
+ await step("mätare och kort buffert",async()=>{assert.equal(await page.evaluate(()=>window.target),0);await page.getByText("Meny",{exact:true}).tap();await S(2300);const t=await page.locator(".menu p").textContent();console.log("     ",t);assert(/buffert \d+ ms/.test(t));
+  await page.getByText("Styrplatta:").tap();await page.getByText("Stäng").tap();await T("touchStart",[400,150]);await T("touchMove",[430,150]);await S(50);assert.equal(await page.locator(".marker.visible").count(),1);await T("touchEnd");await take()});
  await open("?lock");
  await step("muslåsning: relativ rörelse",async()=>{await T("touchStart",[400,150]);await T("touchMove",[420,150]);await T("touchMove",[450,160]);await T("touchEnd");const l=await take();assert(l.length&&l.every(e=>e.event==="MouseMove"&&e.modifier_state==="lock-mask"),JSON.stringify(l));assert.equal(l.reduce((s,e)=>s+e.x,0),50)});
  await b.close();srv.close();

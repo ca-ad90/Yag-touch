@@ -23,6 +23,10 @@ describe("gester", () => {
   it("enkeltryck flyttar utan klick", () => { tap(); wait(1000); expect(log).toEqual(["to 100,100"]); });
   it("dubbeltryck klickar vid första trycket", () => { tap(); tap(1, 110, 105); expect(log).toEqual(["to 100,100", "click 0"]); });
   it("trippeltryck ger dubbelklick", () => { tap(); tap(); tap(); expect(log).toEqual(["to 100,100", "click 0", "click 0"]); });
+  it("pekaren följer från första pixeln och ett darrigt tryck är fortfarande ett tryck", () => {
+    g.down(1, 100, 100, T()); g.move(1, 103, 100); g.move(1, 103, 100); g.up(1, T()); wait(80); tap();
+    expect(log).toEqual(["to 100,100", "to 103,100", "click 0"]);
+  });
   it("två tryck långt isär klickar inte", () => { tap(); tap(1, 200, 100); expect(log).toEqual(["to 100,100", "to 200,100"]); });
   it("dubbeltryck och drag ger vänsterdrag från första trycket", () => {
     tap(); g.down(1, 105, 100, T()); g.move(1, 125, 100); g.up(1, T());

@@ -71,18 +71,21 @@ export class Gestures {
 
   move(id: number, x: number, y: number): void {
     const touch = this.touches.get(id);
-    if (!touch) return;
+    if (!touch || (touch.x === x && touch.y === y)) return;
     touch.x = x; touch.y = y;
     if (this.state === "multi") return this.multiMove();
     if (id !== this.primary) return;
-    if (this.state === "pending" || this.state === "repeat") {
-      const slop = this.isTrackpad() ? TIMING.trackpadSlop : TIMING.slop;
-      if (Math.hypot(x - this.start.x, y - this.start.y) <= slop) return;
+    const slop = this.isTrackpad() ? TIMING.trackpadSlop : TIMING.slop;
+    const beyond = Math.hypot(x - this.start.x, y - this.start.y) > slop;
+    if (this.state === "repeat") {
+      if (!beyond) return;
       clearTimeout(this.timer);
-      if (this.state === "repeat") this.beginDrag(0);
-      else this.state = "move";
-    }
-    if (this.state !== "move" && this.state !== "drag") return;
+      this.beginDrag(0);
+    } else if (this.state === "pending") {
+      // Pekaren följer med från första pixeln. Gränsen avgör bara om det fortfarande kan bli ett tryck.
+      if (beyond) { clearTimeout(this.timer); this.state = "move"; }
+      else this.origin = { x: this.origin.x + x - this.last.x, y: this.origin.y + y - this.last.y };
+    } else if (this.state !== "move" && this.state !== "drag") return;
     if (this.isTrackpad()) this.out.moveBy(x - this.last.x, y - this.last.y);
     else if (this.state === "drag") this.out.moveTo(this.origin.x + x - this.start.x, this.origin.y + y - this.start.y);
     else this.out.moveTo(x, y);
@@ -106,7 +109,7 @@ export class Gestures {
         this.out.click(0);
         this.lastTap = { ...this.origin, t };
       } else if (this.state === "pending") {
-        this.lastTap = { ...this.start, t };
+        this.lastTap = { ...this.last, t };
       } else {
         this.lastTap = null;
       }
