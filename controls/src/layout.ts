@@ -32,17 +32,20 @@ export function makeMacro(steps: string[][], x: number, y: number, size = 58): M
 export const labelFor = (b: ButtonItem | MacroItem) =>
   b.label || (b.type === "macro" ? stepsLabel(b.steps) || "Makro" : b.keys.map(nameFor).join("+") || "–");
 
-// Ctrl+P öppnar menyn i ScummVM-spel på yag.im. Den andra är tom tills användaren spelar in något.
-const defaultMacros = (): Item[] => [makeMacro([["ControlLeft", "KeyP"]], 5, 14), makeMacro([], 14, 14)];
+/** Öppnar menyn i ScummVM-spel på yag.im. I ScummVM-appen är det Ctrl+F5. */
+const MENU_KEYS = ["ControlLeft", "KeyP"];
+// Det andra makrot är tomt tills användaren spelar in något.
+const defaultMacros = (menuKeys = MENU_KEYS): Item[] => [makeMacro([[...menuKeys]], 5, 14), makeMacro([], 14, 14)];
 
-export const defaultLayout = (): Layout => ({ hidden: [], items: [
+export const defaultLayout = (menuKeys = MENU_KEYS, extraKeys: string[] = []): Layout => ({ hidden: [], items: [
   makeJoystick(13, 73),
   makeButton(["Enter"], 93, 80, 64),
   makeButton(["Space"], 83, 86, 64),
   makeButton(["ControlLeft"], 93, 58),
   makeButton(["AltLeft"], 84, 63),
   makeButton(["Escape"], 95, 14, 48),
-  ...defaultMacros(),
+  ...extraKeys.map((key, i) => makeButton([key], 87 - 8 * i, 14, 48)),
+  ...defaultMacros(menuKeys),
 ] });
 
 const num = (v: unknown, lo: number, hi: number): number | null =>
@@ -82,7 +85,8 @@ const read = (k: string) => { try { return localStorage.getItem(PREFIX + k); } c
 const write = (k: string, v: string) => { try { localStorage.setItem(PREFIX + k, v); } catch { /* lagring otillgänglig */ } };
 
 export const serialize = (l: Layout) => JSON.stringify({ hidden: l.hidden, items: l.items.map(({ id: _id, ...rest }) => rest) });
-export const loadLayout = (game: string) => parseLayout(read(`layout:${game}`)) ?? parseLayout(read("layout:default")) ?? defaultLayout();
+export const loadLayout = (game: string, menuKeys = MENU_KEYS, extraKeys: string[] = []) =>
+  parseLayout(read(`layout:${game}`)) ?? parseLayout(read("layout:default")) ?? defaultLayout(menuKeys, extraKeys);
 export const saveLayout = (game: string, layout: Layout) => write(`layout:${game}`, serialize(layout));
 
 export function loadSettings(): Settings {

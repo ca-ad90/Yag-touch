@@ -6,10 +6,9 @@ import {
   parseLayout, saveLayout, saveSettings, serialize, type ButtonItem, type Item, type JoystickItem, type Kind, type Layout, type MacroItem,
 } from "./layout";
 import { MAX_STEPS, MacroPlayer, stepsLabel } from "./macro";
-import { isLocked } from "./pointer-lock";
-import { readLatency } from "./rtc";
 import { Sink } from "./sink";
 import { CSS } from "./style";
+import type { Platform, Target } from "./target";
 
 type Child = Node | string | null;
 function el(tag: string, cls = "", ...children: Child[]): HTMLElement {
@@ -48,6 +47,7 @@ export class Overlay {
   private settings = loadSettings();
   private layout: Layout;
   private player: MacroPlayer;
+  private target: Target;
   private sink: Sink;
   private gestures: Gestures;
   private editing = false;
@@ -56,9 +56,10 @@ export class Overlay {
   private latched = new Set<string>();
   private abort = new AbortController();
 
-  constructor(root: Element, video: HTMLVideoElement, private game: string) {
-    this.layout = loadLayout(game);
-    this.sink = new Sink(video, isLocked, () => this.settings.offset, (x, y) => this.showMarker(x, y));
+  constructor(root: Element, private platform: Platform, private game: string) {
+    this.layout = loadLayout(game, platform.menuKeys, platform.extraKeys);
+    this.target = platform.createTarget(this.settings);
+    this.sink = new Sink(this.target, () => this.settings.offset, (x, y) => this.showMarker(x, y));
     const s = this.sink;
     this.player = new MacroPlayer(s);
     this.gestures = new Gestures({
@@ -70,7 +71,7 @@ export class Overlay {
       scroll: (n) => s.scroll(n),
       toggleControls: () => { this.hidden = !this.hidden; this.reset(); this.render(); },
       haptic: () => this.vibrate(25),
-    }, () => this.settings.trackpad || isLocked());
+    }, () => this.settings.trackpad || this.target.relative());
 
     this.host.style.cssText = "position:fixed;inset:0;z-index:1200;touch-action:none;cursor:default";
     const style = document.createElement("style");
@@ -99,7 +100,7 @@ export class Overlay {
 
   /** Visar direkt var pekaren hamnar, i de lägen där den inte är under fingret. */
   private showMarker(x: number, y: number): void {
-    if (isLocked() || !(this.settings.trackpad || this.settings.offset)) return;
+    if (!this.platform.marker || this.target.relative() || !(this.settings.trackpad || this.settings.offset)) return;
     this.marker.style.transform = `translate(${x}px, ${y}px)`;
     this.marker.classList.add("visible");
   }
@@ -122,6 +123,7 @@ export class Overlay {
     s.addEventListener("pointerdown", (e) => {
       if (this.editing) { this.select(null); return; }
       s.setPointerCapture(e.pointerId);
+      if (e.isPrimary) this.sink.start();
       this.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
     });
     const move = (event: Event) => {
@@ -268,12 +270,14 @@ export class Overlay {
     this.reset();
     this.closeSheet();
     this.editing = true;
+    this.platform.editing?.(true);
     this.selected = null;
     this.render();
   }
 
   private stopEditing(): void {
     this.editing = false;
+    this.platform.editing?.(false);
     this.hidden = false;
     this.selected = null;
     saveLayout(this.game, this.layout);
@@ -378,15 +382,15 @@ export class Overlay {
     this.reset();
     const s = this.settings;
     const save = () => { saveSettings(s); this.host.style.setProperty("--opacity", String(s.opacity)); };
-    const latency = el("p", "", "Fördröjning: mäter…");
-    const update = () => void readLatency().then((t) => { latency.textContent = `Fördröjning: ${t ?? "ingen anslutning"}`; }, () => {});
+    const readLatency = this.platform.latency;
+    const latency = readLatency ? el("p", "", "Fördröjning: mäter…") : null;
+    const update = () => void readLatency?.().then((t) => { latency!.textContent = `Fördröjning: ${t ?? "ingen anslutning"}`; }, () => {});
     clearInterval(this.latencyTimer);
-    update();
-    this.latencyTimer = setInterval(update, 1000);
+    if (readLatency) { update(); this.latencyTimer = setInterval(update, 1000); }
     this.openSheet("menu",
       el("div", "row",
         action("Anpassa knappar", () => this.startEditing(), "primary"),
-        action("Avsluta helskärm", () => void document.exitFullscreen()),
+        action(this.platform.menuAction.text, () => { this.closeSheet(); this.platform.menuAction.run(); }),
         action("Stäng", () => this.closeSheet())),
       el("div", "row", "Visa:", ...([["joystick", "Joystick"], ["button", "Knappar"], ["macro", "Makron"]] as [Kind, string][])
         .map(([kind, text]) => check(text, !this.layout.hidden.includes(kind), (v) => {
@@ -444,7 +448,7 @@ export class Overlay {
       el("div", "row", el("strong", "", title),
         multiple ? action("Använd", finish, "primary") : null,
         action("Avbryt", () => this.closeSheet())),
-      this.keyGrid([...KEY_ROWS, ...EXTRA_ROWS], (code) => {
+      this.keyGrid([...KEY_ROWS, ...EXTRA_ROWS, this.platform.extraKeys], (code) => {
         const k = action(nameFor(code), () => {
           if (!multiple) { chosen.push(code); finish(); return; }
           const i = chosen.indexOf(code);
@@ -481,7 +485,7 @@ export class Overlay {
         action("Rensa", () => { steps = []; mods = []; update(); }),
         action("Avbryt", () => this.closeSheet())),
       shown,
-      this.keyGrid([...KEY_ROWS, ...EXTRA_ROWS], (code) => {
+      this.keyGrid([...KEY_ROWS, ...EXTRA_ROWS, this.platform.extraKeys], (code) => {
         const k = action(nameFor(code), () => {
           if (MODIFIERS.has(code)) mods = mods.includes(code) ? mods.filter((m) => m !== code) : [...mods, code];
           else if (steps.length < MAX_STEPS) { steps.push([...mods, code]); mods = []; }
@@ -509,7 +513,7 @@ export class Overlay {
         if (!parsed) { status.textContent = "Texten är inte en giltig layout. Klistra in hela texten och försök igen."; return; }
         this.layout = parsed; this.selected = null; this.closeSheet(); this.render();
       }, "primary"),
-      action("Återställ standard", () => { this.layout = defaultLayout(); this.selected = null; this.closeSheet(); this.render(); }),
+      action("Återställ standard", () => { this.layout = defaultLayout(this.platform.menuKeys, this.platform.extraKeys); this.selected = null; this.closeSheet(); this.render(); }),
       action("Stäng", () => this.closeSheet())));
   }
 }

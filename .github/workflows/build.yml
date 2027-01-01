@@ -20,10 +20,15 @@ jobs:
         with: { gradle-version: "9.1.0" }
       - run: gradle --no-daemon assembleDebug
         working-directory: android
+      - run: ./hamta-scummvm.sh arm64-v8a
+        working-directory: scummvm
+      - run: upstream/dists/android/gradlew --no-daemon -p . assembleDebug
+        working-directory: scummvm
       - name: Publicera som release
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk yag-touch.apk
+          cp scummvm/build/outputs/apk/debug/*.apk scummvm-touch.apk
           gh release delete senaste --cleanup-tag -y || true
-          gh release create senaste yag-touch.apk controls/dist/yag-touch.user.js \
+          gh release create senaste yag-touch.apk scummvm-touch.apk controls/dist/yag-touch.user.js \
             --target "$GITHUB_SHA" --title "Senaste bygget" --notes "Bygge ${{ github.run_number }}"

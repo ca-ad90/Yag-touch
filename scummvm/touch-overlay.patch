@@ -1,0 +1,46 @@
+diff --git a/backends/platform/android/org/scummvm/scummvm/ScummVMActivity.java b/backends/platform/android/org/scummvm/scummvm/ScummVMActivity.java
+index dfb5d4d5..4963220a 100644
+--- a/backends/platform/android/org/scummvm/scummvm/ScummVMActivity.java
++++ b/backends/platform/android/org/scummvm/scummvm/ScummVMActivity.java
+@@ -898,6 +898,7 @@ public class ScummVMActivity extends Activity {
+ 				ScummVMActivity.this, ScummVMActivity.class);
+ 			setIntent(intent);
+ 			Log.d(ScummVM.LOG_TAG, "Current activity Intent is: " + data);
++			_touchOverlay.setGame(target);
+ 			if (target != null) {
+ 				ShortcutCreatorActivity.pushShortcut(ScummVMActivity.this, target, intent);
+ 			}
+@@ -1126,6 +1127,7 @@ public class ScummVMActivity extends Activity {
+ 	}
+ 
+ 	private MyScummVM _scummvm;
++	private se.yagtouch.scummvm.TouchOverlay _touchOverlay;
+ 	private ScummVMEvents _events;
+ 	private Thread _scummvm_thread;
+ 
+@@ -1254,6 +1256,7 @@ public class ScummVMActivity extends Activity {
+ 		}
+ 
+ 		_events = new ScummVMEvents(this, _scummvm, mouseHelper);
++		_touchOverlay = new se.yagtouch.scummvm.TouchOverlay(this, _scummvm, _events, _videoLayout);
+ 
+ 		setupTouchModeBtn(_events.getTouchMode());
+ 
+@@ -1380,6 +1383,8 @@ public class ScummVMActivity extends Activity {
+ 
+ 		super.onPause();
+ 
++		if (_touchOverlay != null)
++			_touchOverlay.releaseKeys();
+ 		_pluginBroadcastReceiver.unregister(this);
+ 
+ 		if (_scummvm != null)
+@@ -1404,6 +1409,8 @@ public class ScummVMActivity extends Activity {
+ 
+ 		super.onDestroy();
+ 
++		if (_touchOverlay != null)
++			_touchOverlay.destroy();
+ 		SAFFSTree.setIOBusyListener(null);
+ 
+ 		if (isScreenKeyboardShown()) {

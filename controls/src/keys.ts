@@ -7,7 +7,7 @@ const NAMES: Record<string, string> = {
   Space: "Space", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc",
   ControlLeft: "Ctrl", ShiftLeft: "Shift", AltLeft: "Alt", Backspace: "⌫", Delete: "Del", Insert: "Ins",
   PageUp: "PgUp", PageDown: "PgDn", NumpadEnter: "Num ⏎", NumpadAdd: "Num +", NumpadSubtract: "Num −",
-  Mouse0: "Vänsterklick", Mouse1: "Mittklick", Mouse2: "Högerklick",
+  BrowserBack: "Skip", Mouse0: "Vänsterklick", Mouse1: "Mittklick", Mouse2: "Högerklick",
 };
 
 /** `key` som remote-controller.js förväntar sig: ett tecken, annars ett längre namn (då används code). */
@@ -39,4 +39,4 @@ export const EXTRA_ROWS: string[][] = [
   ["Insert", "Delete", "Home", "End", "PageUp", "PageDown", "Mouse0", "Mouse1", "Mouse2"],
   [..."1234567890".split("").map((d) => `Numpad${d}`), "NumpadAdd", "NumpadSubtract", "NumpadEnter"],
 ];
-export const ALL_CODES = new Set([...KEY_ROWS.flat(), ...EXTRA_ROWS.flat()]);
+export const ALL_CODES = new Set([...KEY_ROWS.flat(), ...EXTRA_ROWS.flat(), "BrowserBack"]);

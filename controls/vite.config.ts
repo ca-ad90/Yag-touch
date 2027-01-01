@@ -13,10 +13,17 @@ const header = `// ==UserScript==
 // ==/UserScript==
 `;
 
-export default defineConfig({
+const options = { target: "es2020", minify: false } as const;
+
+// `vite build --mode scummvm` bygger samma kontroller för ScummVM-appen.
+export default defineConfig(({ mode }) => mode === "scummvm" ? {
   build: {
-    target: "es2020",
-    minify: false,
+    ...options, emptyOutDir: false,
+    lib: { entry: "src/scummvm-main.ts", formats: ["iife"], name: "YagTouch", fileName: () => "scummvm-touch.js" },
+  },
+} : {
+  build: {
+    ...options,
     lib: { entry: "src/main.ts", formats: ["iife"], name: "YagTouch", fileName: () => "yag-touch.user.js" },
   },
   plugins: [{

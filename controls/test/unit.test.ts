@@ -4,6 +4,8 @@ import { directions } from "../src/joystick";
 import { ALL_CODES, keyFor } from "../src/keys";
 import { MacroPlayer } from "../src/macro";
 import { defaultLayout, parseLayout, serialize } from "../src/layout";
+import { androidKey, scummvmTarget, type Bridge } from "../src/scummvm";
+import { Sink } from "../src/sink";
 
 let log: string[]; let trackpad: boolean; let g: Gestures;
 const T = () => Date.now();
@@ -84,5 +86,38 @@ it("makro spelar steg i ordning och släpper allt vid avbrott", async () => {
 it("alla tangenter finns i yag.im:s tangenttabell", async () => {
   // @ts-ignore
   const { default: keysym } = await import("../vendor/keysyms.js");
-  for (const c of ALL_CODES) if (!c.startsWith("Mouse")) expect(keysym(keyFor(c), c), c).not.toBe("Unidentified");
+  for (const c of ALL_CODES) if (!c.startsWith("Mouse") && c !== "BrowserBack") expect(keysym(keyFor(c), c), c).not.toBe("Unidentified");
+});
+
+describe("ScummVM", () => {
+  const setup = (trackpad: boolean) => {
+    const calls: string[] = [];
+    const bridge: Bridge = {
+      push: (...a) => calls.push(a.join(",")), key: (d, k, m) => calls.push(`key ${d ? "ner" : "upp"} ${k} ${m}`),
+      touchMode: (m) => calls.push(`läge ${m}`), editing: () => {},
+    };
+    const target = scummvmTarget(bridge, () => trackpad, () => ({ left: 0, top: 0, width: 800, height: 400 }), () => 2);
+    return { calls, sink: new Sink(target, () => false) };
+  };
+  it("alla tangenter har en Android-kod", () => {
+    for (const code of ALL_CODES) if (!code.startsWith("Mouse")) expect(androidKey(code), code).toBeGreaterThan(0);
+    expect(["KeyA", "KeyZ", "Digit0", "F1", "F12", "Numpad0"].map(androidKey)).toEqual([29, 54, 7, 131, 142, 144]);
+  });
+  it("direktläge skickar skärmpixlar", () => {
+    const { calls, sink } = setup(false);
+    sink.start(); sink.moveTo(90, 50); sink.moveTo(100, 50); sink.click(0); wait(100); sink.press("Mouse2"); sink.release("Mouse2");
+    expect(calls).toEqual(["läge 1", "13,180,100,0,0,0,0", "13,200,100,20,0,0,0", "9,200,100,0,0,0,0", "10,200,100,0,0,0,0", "11,200,100,0,0,0,0", "12,200,100,0,0,0,0"]);
+  });
+  it("styrplatta räknar från gestens början, så att inga rörelser tappas", () => {
+    const { calls, sink } = setup(true);
+    sink.start(); sink.moveBy(50, 0); sink.moveBy(50, -25); sink.press("Mouse0"); sink.release("Mouse0"); sink.press("Mouse2");
+    expect(calls).toEqual(["läge 0", "3,0,0,0,0,0,0", "4,0,0,0,0,0,0", "4,0,0,66,0,100,0", "4,0,0,132,-33,100,-50",
+      "8,0,0,0,0,0,0", "8,1,0,0,0,0,0", "7,2,5,0,0,0,0"]);
+  });
+  it("Ctrl+F5 har rätt modifierare", () => {
+    const { calls, sink } = setup(false);
+    for (const k of ["ControlLeft", "F5"]) sink.press(k);
+    for (const k of ["F5", "ControlLeft"]) sink.release(k);
+    expect(calls).toEqual(["key ner 113 12288", "key ner 135 12288", "key upp 135 12288", "key upp 113 0"]);
+  });
 });
